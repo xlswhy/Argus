@@ -1,0 +1,102 @@
+name: Build Argus Liquid Glass (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Build profile (release = stripped optimized exe, quick = faster build)
+        required: false
+        default: release
+        type: choice
+        options:
+          - release
+          - quick
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-liquid-glass-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Verify and build Argus Liquid Glass (x64)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install Rust
+        run: |
+          $toolchain = "$(Get-Content .rust-version)-x86_64-pc-windows-msvc"
+          rustup toolchain install $toolchain --profile minimal --component rustfmt --component clippy --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default $toolchain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: argus-liquid-glass-x64
+
+      - name: Verify i18n catalogs
+        run: |
+          node scripts/i18n.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check rustfmt
+        run: |
+          cargo fmt --all --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Clippy (argus)
+        run: |
+          cargo clippy --locked -p argus --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run theme unit tests
+        run: |
+          cargo test --locked -p argus theme::tests --no-fail-fast -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Argus portable binary (x64)
+        run: |
+          if ("${{ inputs.profile }}" -eq "quick") {
+            node scripts/build.mjs --arch x64 --quick
+          } else {
+            node scripts/build.mjs --arch x64
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - run: '"CACHE_ON_FAILURE=true" >> $env:GITHUB_ENV'
+
+      - name: Stage portable exe and SHA256
+        run: |
+          $ErrorActionPreference = "Stop"
+          $outDir = if ("${{ inputs.profile }}" -eq "quick") { "target/quick" } else { "target/release" }
+          $exe = Join-Path $outDir "argus.exe"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Missing built exe: $exe" }
+          New-Item -ItemType Directory -Path staged -Force | Out-Null
+          Copy-Item -LiteralPath $exe -Destination "staged/Argus_0.10.1_LiquidGlass_x64.exe" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "staged/Argus_0.10.1_LiquidGlass_x64.exe").Hash.ToLowerInvariant()
+          "$hash  Argus_0.10.1_LiquidGlass_x64.exe" | Set-Content -Path "staged/SHA256SUMS.txt" -Encoding utf8
+          Write-Output "Built Argus_0.10.1_LiquidGlass_x64.exe ($((Get-Item 'staged/Argus_0.10.1_LiquidGlass_x64.exe').Length) bytes) SHA256=$hash"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Argus-LiquidGlass-x64
+          path: staged/*
+          if-no-files-found: error
+          retention-days: 14
