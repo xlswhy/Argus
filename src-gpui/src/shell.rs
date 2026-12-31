@@ -345,7 +345,9 @@ fn supports_system_backdrop(build: Option<u32>) -> bool {
 /// Narrow Windows 10 (19044 / 19045) compatibility path for the existing Win32 blur policy.
 /// Keeps `supports_mica()` at Windows 11 22H2 (22621+) without relaxing system backdrop gates.
 pub fn supports_legacy_blur() -> bool {
-    *RUNTIME.legacy_blur_supported.get_or_init(detect_legacy_blur)
+    *RUNTIME
+        .legacy_blur_supported
+        .get_or_init(detect_legacy_blur)
 }
 
 fn detect_legacy_blur() -> bool {

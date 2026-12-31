@@ -222,12 +222,12 @@ impl Desktop {
             return cards;
         }
         let glass = theme::glass_config();
-        let effective_material =
-            if !full_backdrop && glass.material != theme::GlassMaterial::Solid {
-                theme::GlassMaterial::LiquidGlassBlur
-            } else {
-                glass.material
-            };
+        let effective_material = if !full_backdrop && glass.material != theme::GlassMaterial::Solid
+        {
+            theme::GlassMaterial::LiquidGlassBlur
+        } else {
+            glass.material
+        };
         let material_options: Vec<(&str, String)> = if full_backdrop {
             vec![
                 (

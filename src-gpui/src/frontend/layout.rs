@@ -1031,7 +1031,10 @@ impl Desktop {
                 } else if focused {
                     (p.stroke, p.layer_strong)
                 } else if glass {
-                    (theme::glass_field_stroke(p.dark), theme::glass_field_fill(p.dark))
+                    (
+                        theme::glass_field_stroke(p.dark),
+                        theme::glass_field_fill(p.dark),
+                    )
                 } else {
                     (p.stroke, p.control_face)
                 };
@@ -1057,7 +1060,9 @@ impl Desktop {
                     .border_color(border)
                     .bg(background)
                     .when(!filled && !focused, |d| d.hover(move |s| s.bg(hover)))
-                    .when(edge.is_none() && !glass, |d| d.child(widgets::control_edge(&p)))
+                    .when(edge.is_none() && !glass, |d| {
+                        d.child(widgets::control_edge(&p))
+                    })
                     // Icon sits 10 px from the left edge; text starts at 34 px.
                     .when_some(shown.filter(|_| empty), |d, shown| {
                         d.child(widgets::placeholder(

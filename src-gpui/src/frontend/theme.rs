@@ -125,14 +125,12 @@ impl Default for GlassConfig {
 impl GlassConfig {
     pub fn from_prefs(prefs: &Prefs) -> Self {
         let defaults = Self::default();
-        let material = GlassMaterial::parse(&prefs.get::<String>(
-            GLASS_MATERIAL,
-            defaults.material.key().to_owned(),
-        ));
-        let clarity = GlassClarity::parse(&prefs.get::<String>(
-            GLASS_CLARITY,
-            defaults.clarity.key().to_owned(),
-        ));
+        let material = GlassMaterial::parse(
+            &prefs.get::<String>(GLASS_MATERIAL, defaults.material.key().to_owned()),
+        );
+        let clarity = GlassClarity::parse(
+            &prefs.get::<String>(GLASS_CLARITY, defaults.clarity.key().to_owned()),
+        );
         Self {
             material,
             clarity,
@@ -777,8 +775,7 @@ pub fn apply(mode: ThemeMode, window: &mut Window, cx: &mut App) {
 fn backdrop_subpixel_text() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        supports_any_backdrop()
-            && std::env::var_os("ARGUS_GPUI_DISABLE_MICA_CLEARTYPE").is_none()
+        supports_any_backdrop() && std::env::var_os("ARGUS_GPUI_DISABLE_MICA_CLEARTYPE").is_none()
     })
 }
 pub fn install_surface(cx: &mut App) {
