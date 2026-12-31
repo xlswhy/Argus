@@ -39,6 +39,12 @@ jobs:
         with:
           node-version-file: .node-version
 
+      - name: Install NSIS
+        if: ${{ inputs.profile != 'quick' }}
+        run: |
+          ./scripts/install-nsis.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Install Rust
         run: |
           $toolchain = "$(Get-Content .rust-version)-x86_64-pc-windows-msvc"
@@ -71,18 +77,18 @@ jobs:
           cargo test --locked -p argus theme::tests --no-fail-fast -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Argus portable binary (x64)
+      - name: Build Argus installer and portable binary (x64)
         run: |
           if ("${{ inputs.profile }}" -eq "quick") {
             node scripts/build.mjs --arch x64 --quick
           } else {
-            node scripts/build.mjs --arch x64
+            node scripts/build.mjs --installer --arch x64
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - run: '"CACHE_ON_FAILURE=true" >> $env:GITHUB_ENV'
 
-      - name: Stage portable exe and SHA256
+      - name: Stage installer, portable exe, and SHA256
         run: |
           $ErrorActionPreference = "Stop"
           $outDir = if ("${{ inputs.profile }}" -eq "quick") { "target/quick" } else { "target/release" }
@@ -90,9 +96,16 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe)) { throw "Missing built exe: $exe" }
           New-Item -ItemType Directory -Path staged -Force | Out-Null
           Copy-Item -LiteralPath $exe -Destination "staged/Argus_0.10.1_LiquidGlass_x64.exe" -Force
-          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "staged/Argus_0.10.1_LiquidGlass_x64.exe").Hash.ToLowerInvariant()
-          "$hash  Argus_0.10.1_LiquidGlass_x64.exe" | Set-Content -Path "staged/SHA256SUMS.txt" -Encoding utf8
-          Write-Output "Built Argus_0.10.1_LiquidGlass_x64.exe ($((Get-Item 'staged/Argus_0.10.1_LiquidGlass_x64.exe').Length) bytes) SHA256=$hash"
+          if ("${{ inputs.profile }}" -ne "quick") {
+            $setup = Get-ChildItem "target/release/bundle/nsis/Argus_*_x64-setup.exe" | Select-Object -First 1
+            if (-not $setup) { throw "Missing NSIS installer under target/release/bundle/nsis/" }
+            Copy-Item -LiteralPath $setup.FullName -Destination "staged/Argus_0.10.1_LiquidGlass_x64-setup.exe" -Force
+          }
+          $sums = Get-ChildItem staged/*.exe | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path staged).Path "SHA256SUMS.txt"), ($sums -join "`n") + "`n")
+          Get-ChildItem staged | Select-Object Name, Length | Format-Table -AutoSize
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
