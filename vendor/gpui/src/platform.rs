@@ -3246,6 +3246,8 @@ pub enum WindowBackgroundAppearance {
     MicaBackdrop,
     /// The Mica Alt backdrop material, supported on Windows 11.
     MicaAltBackdrop,
+    /// The Acrylic transient backdrop material, supported on Windows 11.
+    AcrylicBackdrop,
 }
 
 /// The text rendering mode to use for drawing glyphs.

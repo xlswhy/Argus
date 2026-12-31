@@ -210,6 +210,174 @@ impl Desktop {
         )
     }
 
+    fn glass_settings_cards(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<SectionCard> {
+        let mut cards = Vec::new();
+        let dark = self.nav.palette.dark;
+        let full_backdrop = crate::platform::supports_backdrop();
+        if !full_backdrop && (dark || !crate::platform::supports_legacy_blur()) {
+            return cards;
+        }
+        let glass = theme::glass_config();
+        let effective_material =
+            if !full_backdrop && glass.material != theme::GlassMaterial::Solid {
+                theme::GlassMaterial::LiquidGlassBlur
+            } else {
+                glass.material
+            };
+        let material_options: Vec<(&str, String)> = if full_backdrop {
+            vec![
+                (
+                    theme::GlassMaterial::LiquidGlassBlur.key(),
+                    label("settings.appearance.materialLiquidGlassBlur"),
+                ),
+                (
+                    theme::GlassMaterial::LiquidGlass.key(),
+                    label("settings.appearance.materialLiquidGlass"),
+                ),
+                (
+                    theme::GlassMaterial::Mica.key(),
+                    label("settings.appearance.materialMica"),
+                ),
+                (
+                    theme::GlassMaterial::MicaAlt.key(),
+                    label("settings.appearance.materialMicaAlt"),
+                ),
+                (
+                    theme::GlassMaterial::Solid.key(),
+                    label("settings.appearance.materialSolid"),
+                ),
+            ]
+        } else {
+            vec![
+                (
+                    theme::GlassMaterial::LiquidGlassBlur.key(),
+                    label("settings.appearance.materialLiquidGlassBlur"),
+                ),
+                (
+                    theme::GlassMaterial::Solid.key(),
+                    label("settings.appearance.materialSolid"),
+                ),
+            ]
+        };
+        let material_title = label("settings.appearance.materialTitle");
+        let material_desc = label("settings.appearance.materialDesc");
+        let mut material_terms = vec![material_title.clone(), material_desc.clone()];
+        material_terms.extend(material_options.iter().map(|(_, text)| text.clone()));
+        cards.push(SectionCard::new(
+            self.setting(
+                "glassMaterial",
+                self.glyph("LayersIcon"),
+                material_title,
+                Some(material_desc.into_any_element()),
+                None,
+                vec![self.setting_choices(
+                    theme::GLASS_MATERIAL,
+                    effective_material.key(),
+                    &material_options,
+                    None,
+                    cx,
+                )],
+            ),
+            material_terms,
+        ));
+        if theme::liquid_glass_for(dark) {
+            let clarity_options = [
+                (
+                    theme::GlassClarity::Clear.key(),
+                    label("settings.appearance.clarityClear"),
+                ),
+                (
+                    theme::GlassClarity::Balanced.key(),
+                    label("settings.appearance.clarityBalanced"),
+                ),
+                (
+                    theme::GlassClarity::Bright.key(),
+                    label("settings.appearance.clarityBright"),
+                ),
+            ];
+            let clarity_title = label("settings.appearance.clarityTitle");
+            let clarity_desc = label("settings.appearance.clarityDesc");
+            let mut clarity_terms = vec![clarity_title.clone(), clarity_desc.clone()];
+            clarity_terms.extend(clarity_options.iter().map(|(_, text)| text.clone()));
+            cards.push(SectionCard::new(
+                self.setting(
+                    "glassClarity",
+                    self.glyph("EyeIcon"),
+                    clarity_title,
+                    Some(clarity_desc.into_any_element()),
+                    None,
+                    vec![self.setting_choices(
+                        theme::GLASS_CLARITY,
+                        glass.clarity.key(),
+                        &clarity_options,
+                        None,
+                        cx,
+                    )],
+                ),
+                clarity_terms,
+            ));
+            let pills_toggle = self.toggle(
+                "glassPills",
+                label("settings.appearance.pillsTitle"),
+                glass.pills,
+                false,
+                |this, on, window, cx| {
+                    this.preference(theme::GLASS_PILLS, json!(on), window, cx);
+                },
+                window,
+                cx,
+            );
+            cards.push(self.setting_text(
+                "glassPills",
+                "ShapeIcon",
+                "settings.appearance.pillsTitle",
+                "settings.appearance.pillsDesc",
+                vec![pills_toggle],
+            ));
+            let specular_toggle = self.toggle(
+                "glassSpecular",
+                label("settings.appearance.specularTitle"),
+                glass.specular,
+                false,
+                |this, on, window, cx| {
+                    this.preference(theme::GLASS_SPECULAR, json!(on), window, cx);
+                },
+                window,
+                cx,
+            );
+            cards.push(self.setting_text(
+                "glassSpecular",
+                "SparkleIcon",
+                "settings.appearance.specularTitle",
+                "settings.appearance.specularDesc",
+                vec![specular_toggle],
+            ));
+            let menu_toggle = self.toggle(
+                "glassMenuTranslucency",
+                label("settings.appearance.menuTranslucencyTitle"),
+                glass.menu_translucency,
+                false,
+                |this, on, window, cx| {
+                    this.preference(theme::GLASS_MENU_TRANSLUCENCY, json!(on), window, cx);
+                },
+                window,
+                cx,
+            );
+            cards.push(self.setting_text(
+                "glassMenuTranslucency",
+                "MenuIcon",
+                "settings.appearance.menuTranslucencyTitle",
+                "settings.appearance.menuTranslucencyDesc",
+                vec![menu_toggle],
+            ));
+        }
+        cards
+    }
+
     fn settings_section_cards(
         &mut self,
         section: &str,
@@ -257,6 +425,7 @@ impl Desktop {
                     ),
                     theme_terms,
                 ));
+                cards.extend(self.glass_settings_cards(window, cx));
                 let positions = [("side", "NavSideIcon"), ("top", "NavTopIcon")];
                 cards.push(self.setting_text(
                     "navigation",

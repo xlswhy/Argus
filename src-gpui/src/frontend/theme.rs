@@ -2,10 +2,383 @@
 use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode};
 use gpui_kit::*;
 
+use super::prefs::Prefs;
 use super::units::{ByteUnit, ByteUnitExt};
 use argus_view_logic::fonts::FontRole;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+
+/// Preference keys for the Liquid Glass appearance controls (`preferences.json`).
+pub const GLASS_MATERIAL: &str = "glassMaterial";
+pub const GLASS_CLARITY: &str = "glassClarity";
+pub const GLASS_PILLS: &str = "glassPills";
+pub const GLASS_SPECULAR: &str = "glassSpecular";
+pub const GLASS_MENU_TRANSLUCENCY: &str = "glassMenuTranslucency";
+
+/// Window backdrop material choices, mirroring the Arke Liquid Glass customization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GlassMaterial {
+    LiquidGlassBlur = 0,
+    LiquidGlass = 1,
+    Mica = 2,
+    MicaAlt = 3,
+    Solid = 4,
+}
+
+impl GlassMaterial {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::LiquidGlassBlur => "liquidGlassBlur",
+            Self::LiquidGlass => "liquidGlass",
+            Self::Mica => "mica",
+            Self::MicaAlt => "micaAlt",
+            Self::Solid => "solid",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "liquidGlassBlur" => Self::LiquidGlassBlur,
+            "liquidGlass" => Self::LiquidGlass,
+            "mica" => Self::Mica,
+            "micaAlt" => Self::MicaAlt,
+            "solid" => Self::Solid,
+            _ => Self::LiquidGlassBlur,
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::LiquidGlass,
+            2 => Self::Mica,
+            3 => Self::MicaAlt,
+            4 => Self::Solid,
+            _ => Self::LiquidGlassBlur,
+        }
+    }
+
+    pub fn is_liquid_glass(self) -> bool {
+        matches!(self, Self::LiquidGlassBlur | Self::LiquidGlass)
+    }
+}
+
+/// Translucency preset for Liquid Glass surfaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GlassClarity {
+    Clear = 0,
+    Balanced = 1,
+    Bright = 2,
+}
+
+impl GlassClarity {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Balanced => "balanced",
+            Self::Bright => "bright",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "clear" => Self::Clear,
+            "balanced" => Self::Balanced,
+            "bright" => Self::Bright,
+            _ => Self::Bright,
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Clear,
+            1 => Self::Balanced,
+            _ => Self::Bright,
+        }
+    }
+}
+
+/// Active Liquid Glass configuration persisted in `preferences.json`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlassConfig {
+    pub material: GlassMaterial,
+    pub clarity: GlassClarity,
+    pub pills: bool,
+    pub specular: bool,
+    pub menu_translucency: bool,
+}
+
+impl Default for GlassConfig {
+    fn default() -> Self {
+        Self {
+            material: GlassMaterial::LiquidGlassBlur,
+            clarity: GlassClarity::Bright,
+            pills: true,
+            specular: true,
+            menu_translucency: false,
+        }
+    }
+}
+
+impl GlassConfig {
+    pub fn from_prefs(prefs: &Prefs) -> Self {
+        let defaults = Self::default();
+        let material = GlassMaterial::parse(&prefs.get::<String>(
+            GLASS_MATERIAL,
+            defaults.material.key().to_owned(),
+        ));
+        let clarity = GlassClarity::parse(&prefs.get::<String>(
+            GLASS_CLARITY,
+            defaults.clarity.key().to_owned(),
+        ));
+        Self {
+            material,
+            clarity,
+            pills: prefs.get(GLASS_PILLS, defaults.pills),
+            specular: prefs.get(GLASS_SPECULAR, defaults.specular),
+            menu_translucency: prefs.get(GLASS_MENU_TRANSLUCENCY, defaults.menu_translucency),
+        }
+    }
+}
+
+static ACTIVE_MATERIAL: AtomicU8 = AtomicU8::new(GlassMaterial::LiquidGlassBlur as u8);
+static ACTIVE_CLARITY: AtomicU8 = AtomicU8::new(GlassClarity::Bright as u8);
+static ACTIVE_PILLS: AtomicBool = AtomicBool::new(true);
+static ACTIVE_SPECULAR: AtomicBool = AtomicBool::new(true);
+static ACTIVE_MENU_TRANSLUCENCY: AtomicBool = AtomicBool::new(false);
+static APPLIED_TRANSLUCENT: AtomicBool = AtomicBool::new(true);
+static GLASS_EPOCH: AtomicU64 = AtomicU64::new(1);
+
+pub fn glass_config() -> GlassConfig {
+    GlassConfig {
+        material: GlassMaterial::from_u8(ACTIVE_MATERIAL.load(Ordering::Relaxed)),
+        clarity: GlassClarity::from_u8(ACTIVE_CLARITY.load(Ordering::Relaxed)),
+        pills: ACTIVE_PILLS.load(Ordering::Relaxed),
+        specular: ACTIVE_SPECULAR.load(Ordering::Relaxed),
+        menu_translucency: ACTIVE_MENU_TRANSLUCENCY.load(Ordering::Relaxed),
+    }
+}
+
+pub fn set_glass_config(config: GlassConfig) {
+    let prev = glass_config();
+    ACTIVE_MATERIAL.store(config.material as u8, Ordering::Relaxed);
+    ACTIVE_CLARITY.store(config.clarity as u8, Ordering::Relaxed);
+    ACTIVE_PILLS.store(config.pills, Ordering::Relaxed);
+    ACTIVE_SPECULAR.store(config.specular, Ordering::Relaxed);
+    ACTIVE_MENU_TRANSLUCENCY.store(config.menu_translucency, Ordering::Relaxed);
+    if prev != config {
+        GLASS_EPOCH.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn glass_rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
+    Rgba {
+        r: f32::from(r) / 255.,
+        g: f32::from(g) / 255.,
+        b: f32::from(b) / 255.,
+        a,
+    }
+    .into()
+}
+
+/// Whether this machine supports any translucent window material (Win11 22621+ or Win10 19044).
+pub fn supports_any_backdrop() -> bool {
+    crate::platform::supports_backdrop() || crate::platform::supports_legacy_blur()
+}
+
+/// Target GPUI `WindowBackgroundAppearance` for the current `GlassConfig` and mode.
+pub fn window_background_for(dark: bool) -> WindowBackgroundAppearance {
+    let material = glass_config().material;
+    if crate::platform::supports_backdrop() {
+        return match material {
+            GlassMaterial::LiquidGlassBlur => WindowBackgroundAppearance::Blurred,
+            GlassMaterial::LiquidGlass => WindowBackgroundAppearance::AcrylicBackdrop,
+            GlassMaterial::Mica => WindowBackgroundAppearance::MicaBackdrop,
+            GlassMaterial::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
+            GlassMaterial::Solid => WindowBackgroundAppearance::Opaque,
+        };
+    }
+    // Windows 10 19044 narrow compatibility path: light always-blurred glass only.
+    if crate::platform::supports_legacy_blur()
+        && !dark
+        && material == GlassMaterial::LiquidGlassBlur
+    {
+        WindowBackgroundAppearance::Blurred
+    } else {
+        WindowBackgroundAppearance::Opaque
+    }
+}
+
+/// Whether the window currently uses a translucent backdrop (Mica, MicaAlt, Acrylic, or Blur).
+pub fn window_is_translucent(dark: bool) -> bool {
+    if !APPLIED_TRANSLUCENT.load(Ordering::Relaxed) {
+        return false;
+    }
+    let config = glass_config();
+    if crate::platform::supports_backdrop() {
+        return config.material != GlassMaterial::Solid;
+    }
+    crate::platform::supports_legacy_blur()
+        && !dark
+        && config.material == GlassMaterial::LiquidGlassBlur
+}
+
+/// Whether Liquid Glass surfaces are active for the given theme mode.
+pub fn liquid_glass_for(dark: bool) -> bool {
+    glass_config().material.is_liquid_glass() && window_is_translucent(dark)
+}
+
+/// Whether floating capsule controls are active in the current mode.
+pub fn glass_pills(dark: bool) -> bool {
+    liquid_glass_for(dark) && glass_config().pills
+}
+
+/// Whether directional top-left specular inner highlights are active.
+pub fn glass_specular(dark: bool) -> bool {
+    liquid_glass_for(dark) && glass_config().specular
+}
+
+/// Whether context menus should use translucent glass instead of opaque surfaces.
+pub fn glass_menu_translucency(dark: bool) -> bool {
+    liquid_glass_for(dark) && glass_config().menu_translucency
+}
+
+/// Subtle top-left directional inner sheen for main cards in Liquid Glass mode.
+/// GPUI clips the shifted inset hole to the rounded rectangle so top/left catch light
+/// while bottom/right fade softly without a closed white outline.
+pub fn glass_card_shadow(dark: bool) -> Vec<BoxShadow> {
+    if !glass_specular(dark) {
+        return Vec::new();
+    }
+    vec![BoxShadow {
+        color: hsla(0., 0., 1., if dark { 0.14 } else { 0.56 }),
+        offset: point(px(1.), px(1.)),
+        blur_radius: px(1.25),
+        spread_radius: px(0.),
+        inset: true,
+    }]
+}
+
+/// Corner radius for main content cards: slightly softer in Liquid Glass mode.
+pub fn glass_card_radius(dark: bool) -> Pixels {
+    if liquid_glass_for(dark) {
+        px(10.)
+    } else {
+        px(8.)
+    }
+}
+
+/// Quiet resting fill for search inputs in Liquid Glass mode.
+pub fn glass_field_fill(dark: bool) -> Hsla {
+    if dark {
+        match glass_config().clarity {
+            GlassClarity::Clear => glass_rgba(255, 255, 255, 0.055),
+            GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.07),
+            GlassClarity::Bright => glass_rgba(255, 255, 255, 0.085),
+        }
+    } else {
+        match glass_config().clarity {
+            GlassClarity::Clear => glass_rgba(255, 255, 255, 0.42),
+            GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.50),
+            GlassClarity::Bright => glass_rgba(255, 255, 255, 0.58),
+        }
+    }
+}
+
+/// Quiet resting hairline border for search inputs in Liquid Glass mode.
+pub fn glass_field_stroke(dark: bool) -> Hsla {
+    if dark {
+        glass_rgba(255, 255, 255, 0.10)
+    } else {
+        glass_rgba(15, 23, 42, 0.09)
+    }
+}
+
+fn glass_frame_veil(clarity: GlassClarity, dark: bool) -> Hsla {
+    if dark {
+        match clarity {
+            GlassClarity::Clear => glass_rgba(16, 18, 24, 0.62),
+            GlassClarity::Balanced => glass_rgba(18, 20, 26, 0.72),
+            GlassClarity::Bright => glass_rgba(20, 22, 28, 0.80),
+        }
+    } else {
+        match clarity {
+            GlassClarity::Clear => glass_rgba(244, 247, 252, 0.44),
+            GlassClarity::Balanced => glass_rgba(245, 247, 252, 0.56),
+            GlassClarity::Bright => glass_rgba(246, 248, 252, 0.66),
+        }
+    }
+}
+
+fn glass_layer_surface(clarity: GlassClarity, dark: bool) -> Hsla {
+    if dark {
+        match clarity {
+            GlassClarity::Clear => glass_rgba(255, 255, 255, 0.055),
+            GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.07),
+            GlassClarity::Bright => glass_rgba(255, 255, 255, 0.085),
+        }
+    } else {
+        match clarity {
+            GlassClarity::Clear => glass_rgba(255, 255, 255, 0.56),
+            GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.64),
+            GlassClarity::Bright => glass_rgba(255, 255, 255, 0.72),
+        }
+    }
+}
+
+fn glass_chart_surface(clarity: GlassClarity, dark: bool) -> Hsla {
+    if dark {
+        match clarity {
+            GlassClarity::Clear => glass_rgba(29, 32, 40, 1.0),
+            GlassClarity::Balanced => glass_rgba(32, 35, 43, 1.0),
+            GlassClarity::Bright => glass_rgba(35, 38, 46, 1.0),
+        }
+    } else {
+        match clarity {
+            GlassClarity::Clear => glass_rgba(246, 249, 253, 1.0),
+            GlassClarity::Balanced => glass_rgba(249, 251, 254, 1.0),
+            GlassClarity::Bright => glass_rgba(252, 253, 255, 1.0),
+        }
+    }
+}
+
+fn glass_subpixel_tint(clarity: GlassClarity, dark: bool) -> Rgba {
+    let veil = glass_frame_veil(clarity, dark);
+    let layer = glass_layer_surface(clarity, dark);
+    let base: Hsla = if dark {
+        glass_rgba(18, 20, 26, 1.0)
+    } else {
+        glass_rgba(240, 243, 248, 1.0)
+    };
+    let merged = base.blend(veil).blend(layer);
+    Hsla { a: 1., ..merged }.into()
+}
+
+/// Synchronizes a window's native backdrop and ClearType subpixel tint with the active
+/// `GlassConfig` and theme mode. Safe to call on both the main window and secondary tool windows.
+pub fn sync_window_backdrop(window: &mut Window, dark: bool) {
+    let target_bg = window_background_for(dark);
+    if window.background_appearance() != target_bg {
+        window.set_background_appearance(target_bg);
+    }
+    let applied_bg = window.background_appearance();
+    let translucent = applied_bg != WindowBackgroundAppearance::Opaque;
+    if APPLIED_TRANSLUCENT.swap(translucent, Ordering::Relaxed) != translucent {
+        GLASS_EPOCH.fetch_add(1, Ordering::Relaxed);
+    }
+    if !translucent {
+        window.set_subpixel_backdrop(None);
+    } else if backdrop_subpixel_text() {
+        let tint = if liquid_glass_for(dark) {
+            glass_subpixel_tint(glass_config().clarity, dark)
+        } else {
+            token("window-bg", dark).into()
+        };
+        window.set_subpixel_backdrop(Some(tint));
+    }
+}
 
 /// Emphasis for names, headings and navigation. Segoe UI Variable supplies
 /// this weight. Requesting 600 selects YaHei UI Bold for Chinese text.
@@ -107,8 +480,8 @@ pub fn token(name: &str, dark: bool) -> Hsla {
 pub fn role(cx: &App, key: &str) -> Hsla {
     token(key, cx.theme().mode == ThemeMode::Dark)
 }
-/// What a cached palette depends on: the mode, the accent and the base colours.
-type PaletteKey = (ThemeMode, Hsla, Hsla, Hsla);
+/// What a cached palette depends on: the mode, the accent, base colours, and glass state.
+type PaletteKey = (ThemeMode, Hsla, Hsla, Hsla, u64, bool);
 impl Palette {
     /// The palette of the active theme. Built once per theme and accent: table
     /// cells ask for it on every frame, and building it parses theme tokens.
@@ -123,6 +496,8 @@ impl Palette {
             theme.colors.primary,
             theme.colors.foreground,
             theme.colors.background,
+            GLASS_EPOCH.load(Ordering::Relaxed),
+            APPLIED_TRANSLUCENT.load(Ordering::Relaxed),
         );
         if let Some((cached, palette)) = CACHE.get()
             && cached == key
@@ -137,25 +512,120 @@ impl Palette {
         let theme = cx.theme();
         let colors = &theme.colors;
         let dark = theme.mode == ThemeMode::Dark;
+        let glass = liquid_glass_for(dark);
+        let clarity = glass_config().clarity;
+        let translucent = window_is_translucent(dark);
+        let background = if glass {
+            glass_frame_veil(clarity, dark)
+        } else if translucent {
+            colors.background.opacity(0.)
+        } else {
+            colors.background
+        };
+        let layer = if glass {
+            glass_layer_surface(clarity, dark)
+        } else {
+            colors.group_box
+        };
+        let chart_surface = if glass {
+            glass_chart_surface(clarity, dark)
+        } else {
+            colors.background.blend(colors.group_box)
+        };
+        let layer_strong = if glass {
+            if dark {
+                match clarity {
+                    GlassClarity::Clear => glass_rgba(255, 255, 255, 0.085),
+                    GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.10),
+                    GlassClarity::Bright => glass_rgba(255, 255, 255, 0.12),
+                }
+            } else {
+                match clarity {
+                    GlassClarity::Clear => glass_rgba(255, 255, 255, 0.74),
+                    GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.80),
+                    GlassClarity::Bright => glass_rgba(255, 255, 255, 0.86),
+                }
+            }
+        } else {
+            token("layer-strong", dark)
+        };
+        let stroke = if glass {
+            if dark {
+                glass_rgba(255, 255, 255, 0.09)
+            } else {
+                glass_rgba(15, 23, 42, 0.085)
+            }
+        } else {
+            colors.border
+        };
+        let stroke_strong = if glass {
+            if dark {
+                glass_rgba(255, 255, 255, 0.16)
+            } else {
+                glass_rgba(15, 23, 42, 0.16)
+            }
+        } else {
+            token("stroke-strong", dark)
+        };
+        let control_face = if glass {
+            if dark {
+                glass_rgba(255, 255, 255, 0.08)
+            } else {
+                match clarity {
+                    GlassClarity::Clear => glass_rgba(255, 255, 255, 0.46),
+                    GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.54),
+                    GlassClarity::Bright => glass_rgba(255, 255, 255, 0.62),
+                }
+            }
+        } else {
+            token("control", dark)
+        };
+        let control_hover = if glass {
+            if dark {
+                glass_rgba(255, 255, 255, 0.12)
+            } else {
+                match clarity {
+                    GlassClarity::Clear => glass_rgba(255, 255, 255, 0.62),
+                    GlassClarity::Balanced => glass_rgba(255, 255, 255, 0.70),
+                    GlassClarity::Bright => glass_rgba(255, 255, 255, 0.78),
+                }
+            }
+        } else {
+            token("control-hover", dark)
+        };
+        let flyout = if glass {
+            if dark {
+                glass_rgba(34, 36, 44, 0.92)
+            } else {
+                glass_rgba(251, 252, 255, 0.92)
+            }
+        } else {
+            token("flyout", dark)
+        };
+        let muted = if glass && dark {
+            glass_rgba(184, 189, 204, 1.0)
+        } else {
+            colors.muted_foreground
+        };
         Self {
             glyph: token("glyph-stroke", dark),
             hover_strong: token("hover-strong", dark),
-            stroke_strong: token("stroke-strong", dark),
-            flyout: token("flyout", dark),
+            stroke_strong,
+            flyout,
             // Opaque equivalents of the translucent control colours over a card:
             // stacked translucent fills darken on the transparent window surface.
             face: on_card("control", dark),
             raised: on_card("layer-strong", dark),
-            control_face: token("control", dark),
-            control_hover: token("control-hover", dark),
+            control_face,
+            control_hover,
             control_checked: token("control-checked", dark),
-            control_edge: remainder(token("stroke", dark), token("stroke-strong", dark)),
+            control_edge: remainder(stroke, stroke_strong),
             press: token("press", dark),
             on_accent: colors.primary_foreground,
             on_danger: token("on-danger", dark),
             dark,
             ink: colors.foreground,
-            muted: colors.muted_foreground,
+            muted,
             faint: parse_color(
                 design()[if theme.mode == ThemeMode::Dark {
                     "dark"
@@ -165,16 +635,12 @@ impl Palette {
                     .as_str()
                     .unwrap(),
             ),
-            background: if crate::platform::supports_backdrop() {
-                colors.background.opacity(0.)
-            } else {
-                colors.background
-            },
-            layer: colors.group_box,
-            chart_surface: colors.background.blend(colors.group_box),
+            background,
+            layer,
+            chart_surface,
             // Raised marks and pills (the menus' surface is `popover`).
-            layer_strong: token("layer-strong", dark),
-            stroke: colors.border,
+            layer_strong,
+            stroke,
             tip: token("tip", dark),
             control: colors.secondary,
             hover: colors.list_hover,
@@ -304,19 +770,14 @@ pub fn apply(mode: ThemeMode, window: &mut Window, cx: &mut App) {
     theme.radius_lg = px(8.);
     theme.tokens = theme.colors.into();
     Theme::sync_base(cx);
-    if backdrop_subpixel_text() {
-        window.set_subpixel_backdrop(Some(color("window-bg").into()));
-    }
+    sync_window_backdrop(window, mode == ThemeMode::Dark);
 }
-/// Whether text on the Mica window is blended by colour channel, as on an
-/// opaque window. The backdrop is taken to have the theme's window
-/// background, the colour Mica has behind an inactive window and is tinted
-/// from behind an active one. `ARGUS_GPUI_DISABLE_MICA_CLEARTYPE` keeps the
-/// text in grayscale, to compare the two.
+/// Whether text on the backdrop window is blended by colour channel, as on an
+/// opaque window. `ARGUS_GPUI_DISABLE_MICA_CLEARTYPE` keeps text in grayscale.
 fn backdrop_subpixel_text() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        crate::platform::supports_backdrop()
+        supports_any_backdrop()
             && std::env::var_os("ARGUS_GPUI_DISABLE_MICA_CLEARTYPE").is_none()
     })
 }
@@ -333,7 +794,7 @@ impl gpui_kit::base::RootPlugin for ProductSurface {
     fn prepare(&mut self, window: &mut Window, _: &mut Context<Self>) {
         window.set_rem_size(dimension("unit"));
     }
-    fn style(&self, surface: &mut Stateful<Div>, _: &mut Window, _: &mut App) {
+    fn style(&self, surface: &mut Stateful<Div>, _: &mut Window, cx: &mut App) {
         // Characters the interface family lacks (Chinese above all) fall back
         // through the theme's font list. Left to DirectWrite, an English system
         // locale renders Chinese in the Japanese Yu Gothic UI.
@@ -342,7 +803,8 @@ impl gpui_kit::base::RootPlugin for ProductSurface {
         surface.text_style().font_features = Some(tabular());
         // The page, dialogs and notices inherit the shared body line height.
         surface.text_style().line_height = Some(line_height());
-        if crate::platform::supports_backdrop() {
+        let dark = cx.theme().mode == ThemeMode::Dark;
+        if window_is_translucent(dark) {
             use gpui_kit::gpui::Refineable;
             surface
                 .style()
@@ -1016,5 +1478,98 @@ mod tests {
         assert!(allowed("使用GPU加速", "使用"));
         assert!(allowed("使用GPU加速", "使用GPU"));
         assert!(!allowed("使用GPU加速", "使用G"));
+    }
+
+    #[test]
+    fn liquid_glass_light_and_dark_preserve_translucency_and_contrast() {
+        fn rel_lum(c: super::Rgba) -> f32 {
+            let lin = |v: f32| {
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        fn contrast(a: super::Rgba, b: super::Rgba) -> f32 {
+            let (la, lb) = (rel_lum(a), rel_lum(b));
+            (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+        }
+        let mid_gray: super::Hsla = super::glass_rgba(128, 128, 128, 1.0);
+
+        for (dark, ink, muted, min_residuals) in [
+            (
+                false,
+                super::token("ink", false).into(),
+                super::token("ink-2", false).into(),
+                [0.06_f32, 0.12, 0.20],
+            ),
+            (
+                true,
+                super::token("ink", true).into(),
+                super::glass_rgba(184, 189, 204, 1.0).into(),
+                [0.14_f32, 0.22, 0.30],
+            ),
+        ] {
+            let mut residuals = Vec::new();
+            for (clarity, min_residual) in [
+                (super::GlassClarity::Bright, min_residuals[0]),
+                (super::GlassClarity::Balanced, min_residuals[1]),
+                (super::GlassClarity::Clear, min_residuals[2]),
+            ] {
+                let veil = super::glass_frame_veil(clarity, dark);
+                let layer = super::glass_layer_surface(clarity, dark);
+                let residual = (1. - veil.a) * (1. - layer.a);
+                assert!(
+                    residual >= min_residual,
+                    "dark={dark} {clarity:?} residual {residual:.4} fell below {min_residual}"
+                );
+                residuals.push(residual);
+                let card_over = mid_gray.blend(veil).blend(layer);
+                let card_rgb: super::Rgba = super::Hsla { a: 1., ..card_over }.into();
+                assert!(
+                    contrast(ink, card_rgb) >= 7.0,
+                    "dark={dark} {clarity:?} ink contrast too low"
+                );
+                assert!(
+                    contrast(muted, card_rgb) >= 4.5,
+                    "dark={dark} {clarity:?} muted contrast too low"
+                );
+            }
+            assert!(residuals[0] < residuals[1] && residuals[1] < residuals[2]);
+        }
+    }
+
+    #[test]
+    fn glass_defaults_and_non_glass_materials_have_no_specular_shadow() {
+        static GLASS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _lock = GLASS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        struct Restore(super::GlassConfig);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                super::set_glass_config(self.0);
+            }
+        }
+        let _restore = Restore(super::glass_config());
+        let defaults = super::GlassConfig::default();
+        assert_eq!(defaults.material, super::GlassMaterial::LiquidGlassBlur);
+        assert_eq!(defaults.clarity, super::GlassClarity::Bright);
+        assert!(defaults.pills);
+        assert!(defaults.specular);
+        assert!(!defaults.menu_translucency);
+
+        for material in [
+            super::GlassMaterial::Mica,
+            super::GlassMaterial::MicaAlt,
+            super::GlassMaterial::Solid,
+        ] {
+            super::set_glass_config(super::GlassConfig {
+                material,
+                ..defaults
+            });
+            assert!(super::glass_card_shadow(false).is_empty());
+            assert!(super::glass_card_shadow(true).is_empty());
+        }
     }
 }

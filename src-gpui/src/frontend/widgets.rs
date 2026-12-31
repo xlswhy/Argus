@@ -448,13 +448,19 @@ pub(in crate::frontend) fn selection_mark(color: Hsla) -> Div {
 /// by a face all but as light as the track. Laid first in the option, which
 /// must be `relative` with 4 px corners; it leaves the option's size alone.
 pub(in crate::frontend) fn segment_face(p: Palette) -> Div {
+    let pills = theme::glass_pills(p.dark);
     div()
         .absolute()
         .inset_0()
-        .rounded(px(4.))
+        .rounded(if pills { px(8.) } else { px(4.) })
         .border_1()
         .border_color(p.stroke)
-        .child(div().size_full().rounded(px(3.)).bg(p.control_checked))
+        .child(
+            div()
+                .size_full()
+                .rounded(if pills { px(7.) } else { px(3.) })
+                .bg(p.control_checked),
+        )
         .when(p.control_checked.a >= 1., |face| {
             face.shadow(vec![BoxShadow {
                 color: hsla(0., 0., 0., 0.08),
@@ -750,6 +756,7 @@ impl Desktop {
             }
             (slide.to, slide.live.clone())
         };
+        let pills = theme::glass_pills(p.dark);
         let mut track = div()
             .id(ElementId::Name(id.clone()))
             .relative()
@@ -760,7 +767,7 @@ impl Desktop {
             .flex_shrink_0()
             .border_1()
             .border_color(p.stroke)
-            .rounded(px(6.))
+            .rounded(if pills { px(10.) } else { px(6.) })
             .bg(p.layer)
             // The track's padding box, the frame the sliding selection is placed
             // in: `on_prepaint` would measure from where its probe happens to sit.
@@ -786,10 +793,15 @@ impl Desktop {
                 .bottom(px(1.))
                 .left_at(px(x))
                 .w(px(width + 2.))
-                .rounded(px(5.))
+                .rounded(if pills { px(8.) } else { px(5.) })
                 .border_1()
                 .border_color(p.stroke)
-                .child(div().size_full().rounded(px(4.)).bg(p.control_checked))
+                .child(
+                    div()
+                        .size_full()
+                        .rounded(if pills { px(7.) } else { px(4.) })
+                        .bg(p.control_checked),
+                )
                 .when(p.control_checked.a >= 1., |pill| {
                     pill.shadow(vec![BoxShadow {
                         color: hsla(0., 0., 0., 0.08),

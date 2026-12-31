@@ -550,6 +550,7 @@ impl Desktop {
     /// A details card's surface: its padding, border and fill.
     fn card_frame(&self, alert: bool) -> Div {
         let p = self.nav.palette;
+        let card_shadow = theme::glass_card_shadow(p.dark);
         div()
             .min_w_0()
             .pt(px(14.))
@@ -561,8 +562,9 @@ impl Desktop {
             } else {
                 p.stroke
             })
-            .rounded(px(8.))
+            .rounded(theme::glass_card_radius(p.dark))
             .bg(p.layer)
+            .when(!card_shadow.is_empty(), |d| d.shadow(card_shadow))
     }
     /// A details card's title (with an optional note), a one-line summary on the right, and its body.
     fn card(

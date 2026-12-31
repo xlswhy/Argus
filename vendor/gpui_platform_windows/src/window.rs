@@ -61,6 +61,8 @@ pub struct WindowsWindowState {
     pub border_offset: WindowBorderOffset,
     pub appearance: Cell<WindowAppearance>,
     pub background_appearance: Cell<WindowBackgroundAppearance>,
+    pub stale_accent: Cell<bool>,
+    pub stale_dwm: Cell<bool>,
     /// Device pixels per content pixel: `dpi_scale * zoom`. Converts the
     /// client area (layout, painting, pointer and IME positions).
     pub scale_factor: Cell<f32>,
@@ -213,6 +215,8 @@ impl WindowsWindowState {
             border_offset,
             appearance: Cell::new(appearance),
             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
+            stale_accent: Cell::new(false),
+            stale_dwm: Cell::new(false),
             scale_factor: Cell::new(scale_factor),
             dpi_scale: Cell::new(scale_factor),
             zoom: Cell::new(1.),
@@ -1090,31 +1094,93 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
-        self.state.background_appearance.set(background_appearance);
         let hwnd = self.inner.hwnd;
         let build_number = self.inner.windows_build_number;
 
-        // using Dwm APIs for Mica and MicaAlt backdrops.
-        // others follow the set_window_composition_attribute approach
-        match background_appearance {
+        // Track DWM system backdrops and legacy accent policies separately so switching
+        // between them clears any stale compositor state, and fall back non-destructively
+        // when a blur/backdrop policy fails. Transparent overlay windows stay Transparent.
+        let applied = match background_appearance {
             WindowBackgroundAppearance::Opaque => {
-                set_window_composition_attribute(hwnd, build_number, None, 0);
+                if self.state.stale_dwm.get() {
+                    let _ = dwm_set_window_composition_attribute(hwnd, build_number, 1);
+                    self.state.stale_dwm.set(false);
+                }
+                let _ = set_window_composition_attribute(hwnd, build_number, None, 0);
+                self.state.stale_accent.set(false);
+                WindowBackgroundAppearance::Opaque
             }
             WindowBackgroundAppearance::Transparent => {
-                set_window_composition_attribute(hwnd, build_number, None, 2);
+                if self.state.stale_dwm.get() {
+                    let _ = dwm_set_window_composition_attribute(hwnd, build_number, 1);
+                    self.state.stale_dwm.set(false);
+                }
+                let _ = set_window_composition_attribute(hwnd, build_number, None, 2);
+                self.state.stale_accent.set(true);
+                WindowBackgroundAppearance::Transparent
             }
             WindowBackgroundAppearance::Blurred => {
-                set_window_composition_attribute(hwnd, build_number, Some((0, 0, 0, 0)), 4);
+                if self.state.stale_dwm.get() {
+                    let _ = dwm_set_window_composition_attribute(hwnd, build_number, 1);
+                    self.state.stale_dwm.set(false);
+                }
+                if set_window_composition_attribute(hwnd, build_number, Some((0, 0, 0, 0)), 4) {
+                    self.state.stale_accent.set(true);
+                    WindowBackgroundAppearance::Blurred
+                } else {
+                    self.state.stale_accent.set(false);
+                    if dwm_set_window_composition_attribute(hwnd, build_number, 3) {
+                        self.state.stale_dwm.set(true);
+                        WindowBackgroundAppearance::AcrylicBackdrop
+                    } else {
+                        WindowBackgroundAppearance::Opaque
+                    }
+                }
             }
             WindowBackgroundAppearance::MicaBackdrop => {
+                if self.state.stale_accent.get() {
+                    let _ = set_window_composition_attribute(hwnd, build_number, None, 0);
+                    self.state.stale_accent.set(false);
+                }
                 // DWMSBT_MAINWINDOW => MicaBase
-                dwm_set_window_composition_attribute(hwnd, build_number, 2);
+                if dwm_set_window_composition_attribute(hwnd, build_number, 2) {
+                    self.state.stale_dwm.set(true);
+                    WindowBackgroundAppearance::MicaBackdrop
+                } else {
+                    self.state.stale_dwm.set(false);
+                    WindowBackgroundAppearance::Opaque
+                }
             }
             WindowBackgroundAppearance::MicaAltBackdrop => {
+                if self.state.stale_accent.get() {
+                    let _ = set_window_composition_attribute(hwnd, build_number, None, 0);
+                    self.state.stale_accent.set(false);
+                }
                 // DWMSBT_TABBEDWINDOW => MicaAlt
-                dwm_set_window_composition_attribute(hwnd, build_number, 4);
+                if dwm_set_window_composition_attribute(hwnd, build_number, 4) {
+                    self.state.stale_dwm.set(true);
+                    WindowBackgroundAppearance::MicaAltBackdrop
+                } else {
+                    self.state.stale_dwm.set(false);
+                    WindowBackgroundAppearance::Opaque
+                }
             }
-        }
+            WindowBackgroundAppearance::AcrylicBackdrop => {
+                if self.state.stale_accent.get() {
+                    let _ = set_window_composition_attribute(hwnd, build_number, None, 0);
+                    self.state.stale_accent.set(false);
+                }
+                // DWMSBT_TRANSIENTWINDOW => Acrylic
+                if dwm_set_window_composition_attribute(hwnd, build_number, 3) {
+                    self.state.stale_dwm.set(true);
+                    WindowBackgroundAppearance::AcrylicBackdrop
+                } else {
+                    self.state.stale_dwm.set(false);
+                    WindowBackgroundAppearance::Opaque
+                }
+            }
+        };
+        self.state.background_appearance.set(applied);
     }
 
     fn minimize(&self) {
@@ -1877,24 +1943,24 @@ fn retrieve_window_placement(
     Ok(placement)
 }
 
-fn dwm_set_window_composition_attribute(hwnd: HWND, windows_build_number: u32, backdrop_type: u32) {
+fn dwm_set_window_composition_attribute(
+    hwnd: HWND,
+    windows_build_number: u32,
+    backdrop_type: u32,
+) -> bool {
     // DWMWA_SYSTEMBACKDROP_TYPE is available only on version 22621 or later
-    // using SetWindowCompositionAttributeType as a fallback
     if windows_build_number < 22621 {
-        return;
+        return false;
     }
 
     unsafe {
-        let result = DwmSetWindowAttribute(
+        DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE,
             &backdrop_type as *const _ as *const _,
             std::mem::size_of_val(&backdrop_type) as u32,
-        );
-
-        if !result.is_ok() {
-            return;
-        }
+        )
+        .is_ok()
     }
 }
 
@@ -1922,9 +1988,9 @@ fn set_window_composition_attribute(
     windows_build_number: u32,
     color: Option<Color>,
     state: u32,
-) {
+) -> bool {
     if windows_build_number < 17763 {
-        return;
+        return false;
     }
 
     unsafe {
@@ -1938,7 +2004,7 @@ fn set_window_composition_attribute(
             let func_name = PCSTR::from_raw(c"SetWindowCompositionAttribute".as_ptr() as *const u8);
             let Some(raw_set_window_composition_attribute) = GetProcAddress(user32, func_name)
             else {
-                return;
+                return false;
             };
             let set_window_composition_attribute: SetWindowCompositionAttributeType =
                 std::mem::transmute(raw_set_window_composition_attribute);
@@ -1961,9 +2027,10 @@ fn set_window_composition_attribute(
                 pv_data: &accent as *const _ as *mut _,
                 cb_data: std::mem::size_of::<AccentPolicy>(),
             };
-            let _ = set_window_composition_attribute(hwnd, &mut data as *mut _ as _);
+            return set_window_composition_attribute(hwnd, &mut data as *mut _ as _).as_bool();
         }
     }
+    false
 }
 
 // When the platform title bar is hidden, Windows may think that our application is meant to appear 'fullscreen'

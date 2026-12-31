@@ -1026,6 +1026,15 @@ pub(crate) fn run(
             let minimum = cx.primary_display().map_or(minimum, |display| {
                 minimum.min(&display.visible_bounds().size)
             });
+            let mut prefs = prefs::Prefs::load(
+                host.path()
+                    .app_config_dir()
+                    .expect("application config")
+                    .join("preferences.json"),
+            );
+            prefs.migrate();
+            theme::set_glass_config(theme::GlassConfig::from_prefs(&prefs));
+            let initial_dark = crate::platform::is_dark(host.settings().get().theme);
             let opts = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(
                     None,
@@ -1037,11 +1046,7 @@ pub(crate) fn run(
                 app_id: Some(options.identifier.clone()),
                 window_min_size: Some(minimum),
                 inactive_frame_interval: None,
-                window_background: if crate::platform::supports_backdrop() {
-                    WindowBackgroundAppearance::MicaBackdrop
-                } else {
-                    WindowBackgroundAppearance::Opaque
-                },
+                window_background: theme::window_background_for(initial_dark),
                 ..TitleBar::window_options()
             };
             let owner = host.clone();
@@ -1082,13 +1087,6 @@ pub(crate) fn run(
                     plugin.settle(&host);
                 }
                 window.set_window_title(&argus_app::config::app_title());
-                let mut prefs = prefs::Prefs::load(
-                    host.path()
-                        .app_config_dir()
-                        .expect("application config")
-                        .join("preferences.json"),
-                );
-                prefs.migrate();
                 // Before the theme and the first layout: text sizes and the
                 // viewport depend on them.
                 appearance::apply_font_size(appearance::FONT_SIZE.load(&prefs));

@@ -759,6 +759,7 @@ impl Desktop {
         // Paint interaction colors on the opaque card, in both full and composited frames.
         let hover = p.chart_surface.blend(p.hover);
         let press = p.chart_surface.blend(p.press);
+        let card_shadow = theme::glass_card_shadow(p.dark);
         let mut band = div()
             .flex()
             .flex_shrink_0()
@@ -766,8 +767,9 @@ impl Desktop {
             .mx(px(12.))
             .border_1()
             .border_color(p.stroke)
-            .rounded(px(8.))
-            .bg(p.chart_surface);
+            .rounded(theme::glass_card_radius(p.dark))
+            .bg(p.chart_surface)
+            .when(!card_shadow.is_empty(), |d| d.shadow(card_shadow));
         for (index, card) in cards.into_iter().enumerate() {
             let Card {
                 id,

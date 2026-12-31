@@ -513,7 +513,11 @@ impl Desktop {
                 .flex()
                 .flex_shrink_0()
                 .items_center()
-                .rounded(px(4.))
+                .rounded(if theme::glass_pills(p.dark) {
+                    px(8.)
+                } else {
+                    px(4.)
+                })
                 .px(px(NAV_SPACING))
                 .text_color(if chosen { p.ink } else { p.muted })
                 // The chosen page keeps its stronger fill while hovered or pressed.
@@ -1016,6 +1020,8 @@ impl Desktop {
                 // Search input: `Palette::control_face` with a stronger bottom
                 // edge; focused, a 2 px accent bottom on `Palette::layer_strong`;
                 // while filtering the list, tinted with `Palette::accent`.
+                let glass = theme::liquid_glass_for(p.dark);
+                let pills = theme::glass_pills(p.dark);
                 let hover = p.control_hover;
                 let (border, background) = if filled {
                     (
@@ -1024,6 +1030,8 @@ impl Desktop {
                     )
                 } else if focused {
                     (p.stroke, p.layer_strong)
+                } else if glass {
+                    (theme::glass_field_stroke(p.dark), theme::glass_field_fill(p.dark))
                 } else {
                     (p.stroke, p.control_face)
                 };
@@ -1038,12 +1046,18 @@ impl Desktop {
                     .size_full()
                     .flex()
                     .items_center()
-                    .rounded(px(4.))
+                    .rounded(if pills {
+                        px(14.)
+                    } else if glass {
+                        px(6.)
+                    } else {
+                        px(4.)
+                    })
                     .border_1()
                     .border_color(border)
                     .bg(background)
                     .when(!filled && !focused, |d| d.hover(move |s| s.bg(hover)))
-                    .when(edge.is_none(), |d| d.child(widgets::control_edge(&p)))
+                    .when(edge.is_none() && !glass, |d| d.child(widgets::control_edge(&p)))
                     // Icon sits 10 px from the left edge; text starts at 34 px.
                     .when_some(shown.filter(|_| empty), |d, shown| {
                         d.child(widgets::placeholder(

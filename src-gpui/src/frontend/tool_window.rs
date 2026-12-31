@@ -66,11 +66,7 @@ impl Desktop {
             show: !test,
             app_id: Some(self.options.identifier.clone()),
             window_min_size: Some(within(tool.least)),
-            window_background: if crate::platform::supports_backdrop() {
-                WindowBackgroundAppearance::MicaBackdrop
-            } else {
-                WindowBackgroundAppearance::Opaque
-            },
+            window_background: theme::window_background_for(self.nav.palette.dark),
             ..TitleBar::window_options()
         };
         let owner = cx.weak_entity();

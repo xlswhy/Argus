@@ -177,6 +177,9 @@ pub(crate) fn show_beneath(window: &Window, bounds: Bounds<Pixels>) {
 pub(crate) fn supports_backdrop() -> bool {
     crate::shell::supports_mica()
 }
+pub(crate) fn supports_legacy_blur() -> bool {
+    crate::shell::supports_legacy_blur()
+}
 pub(crate) fn is_dark(theme: crate::settings::Theme) -> bool {
     crate::shell::dark(theme)
 }

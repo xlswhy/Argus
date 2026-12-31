@@ -278,6 +278,7 @@ impl Desktop {
     fn style_rules(&self, window: &mut Window, cx: &mut Context<Self>) {
         appearance::apply_scale(self.nav.ui_scale, window, cx);
         window.set_window_title(&label("settings.rules.window"));
+        theme::sync_window_backdrop(window, self.nav.palette.dark);
         crate::platform::dark_frame(window, self.nav.palette.dark);
         window.refresh();
     }

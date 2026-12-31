@@ -84,6 +84,7 @@ struct ShellRuntime {
     pub(super) system_dark: AtomicU8,
     pub(super) warmed: Mutex<Option<Instant>>,
     pub(super) mica_supported: OnceLock<bool>,
+    pub(super) legacy_blur_supported: OnceLock<bool>,
     pub(super) os_build: OnceLock<Option<u32>>,
     /// What a test instance has in place of Windows' animation effects.
     pub(super) test_animations: OnceLock<Option<bool>>,
@@ -118,6 +119,7 @@ impl ShellRuntime {
             system_dark: AtomicU8::new(0),
             warmed: Mutex::new(None),
             mica_supported: OnceLock::new(),
+            legacy_blur_supported: OnceLock::new(),
             os_build: OnceLock::new(),
             test_animations: OnceLock::new(),
             flyout: AtomicBool::new(false),
@@ -338,6 +340,46 @@ fn supports_system_backdrop(build: Option<u32>) -> bool {
     // The renderer uses DWMWA_SYSTEMBACKDROP_TYPE, introduced in Windows 11 22H2.
     // On build 22000, requesting Mica would leave the transparent surface unfilled.
     build.is_some_and(|build| build >= 22621)
+}
+
+/// Narrow Windows 10 (19044 / 19045) compatibility path for the existing Win32 blur policy.
+/// Keeps `supports_mica()` at Windows 11 22H2 (22621+) without relaxing system backdrop gates.
+pub fn supports_legacy_blur() -> bool {
+    *RUNTIME.legacy_blur_supported.get_or_init(detect_legacy_blur)
+}
+
+fn detect_legacy_blur() -> bool {
+    if gpui_kit::gpui::windows_opaque_window_requested() || supports_mica() {
+        return false;
+    }
+    if !matches!(os_build(), Some(19044 | 19045)) {
+        return false;
+    }
+    use windows::Win32::Graphics::Dwm::DwmIsCompositionEnabled;
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 {
+        return false;
+    }
+    let composition = unsafe { DwmIsCompositionEnabled() };
+    if !composition.is_ok_and(windows::core::BOOL::as_bool) {
+        return false;
+    }
+    let mut transparency = 0u32;
+    let mut bytes = 4u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("EnableTransparency"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut transparency).cast()),
+            Some(&mut bytes),
+        )
+        .is_ok()
+            && transparency == 1
+    }
 }
 
 pub fn dark(theme: Theme) -> bool {

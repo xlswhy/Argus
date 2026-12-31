@@ -1393,6 +1393,7 @@ impl Desktop {
             Part::Menu => "menu-scrollbar",
             Part::Submenu => "submenu-scrollbar",
         };
+        let menu_shadow = theme::glass_card_shadow(p.dark);
         let mut surface = div()
             .id(match part {
                 Part::Menu => "menu",
@@ -1407,9 +1408,18 @@ impl Desktop {
             .flex_col()
             .border_1()
             .border_color(p.stroke_strong)
-            .rounded(px(8.))
-            // Opaque menu faces stay readable over the page without a shadow.
-            .bg(widgets::solid(p.flyout))
+            .rounded(if theme::liquid_glass_for(p.dark) {
+                px(10.)
+            } else {
+                px(8.)
+            })
+            // Opaque by default to prevent text bleed-through; translucent only when opted in.
+            .bg(if theme::glass_menu_translucency(p.dark) {
+                p.flyout
+            } else {
+                widgets::solid(p.flyout)
+            })
+            .when(!menu_shadow.is_empty(), |d| d.shadow(menu_shadow))
             .opacity(opacity)
             .text_size(theme::font(13.))
             .line_height(relative(1.4))

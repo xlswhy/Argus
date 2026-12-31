@@ -124,6 +124,12 @@ impl Desktop {
                 // A search narrows the list: an accent ring around it says so at a glance.
                 let filtered = self.process.searching_in(self.nav.page);
                 let accent = self.nav.palette.accent;
+                let dark = self.nav.palette.dark;
+                let card_shadow = if filtered {
+                    Vec::new()
+                } else {
+                    theme::glass_card_shadow(dark)
+                };
                 div()
                     .relative()
                     .size_full()
@@ -150,7 +156,7 @@ impl Desktop {
                                         .left(px(-3.))
                                         .right(px(-3.))
                                         .bottom(px(-3.))
-                                        .rounded(px(11.))
+                                        .rounded(theme::glass_card_radius(dark) + px(3.))
                                         .border(px(3.))
                                         .border_color(accent.opacity(0.16)),
                                 )
@@ -167,9 +173,10 @@ impl Desktop {
                                     } else {
                                         self.nav.palette.stroke
                                     })
-                                    .rounded(px(8.))
+                                    .rounded(theme::glass_card_radius(dark))
                                     .overflow_hidden()
                                     .bg(self.nav.palette.layer)
+                                    .when(!card_shadow.is_empty(), |d| d.shadow(card_shadow))
                                     .child(list)
                                     .child(
                                         div()
@@ -254,6 +261,8 @@ impl Desktop {
                 };
                 // Stretched in the page's column: a full width plus the margins
                 // would push the card's right edge and its scrollbar out of the window.
+                let dark = self.nav.palette.dark;
+                let card_shadow = theme::glass_card_shadow(dark);
                 div()
                     .flex_1()
                     .min_h_0()
@@ -262,9 +271,10 @@ impl Desktop {
                     .flex_col()
                     .border_1()
                     .border_color(self.nav.palette.stroke)
-                    .rounded(px(8.))
+                    .rounded(theme::glass_card_radius(dark))
                     .overflow_hidden()
                     .bg(self.nav.palette.layer)
+                    .when(!card_shadow.is_empty(), |d| d.shadow(card_shadow))
                     .child(div().flex_1().min_h_0().child(table))
                     .when_some(footer, |d, (summary, note)| {
                         d.child(
@@ -717,6 +727,17 @@ impl Desktop {
                 return;
             }
             DISK_RAW_HEX => self.perf.disk_raw_hex = value.as_bool().unwrap_or(false),
+            theme::GLASS_MATERIAL
+            | theme::GLASS_CLARITY
+            | theme::GLASS_PILLS
+            | theme::GLASS_SPECULAR
+            | theme::GLASS_MENU_TRANSLUCENCY => {
+                self.prefs.set(key, value);
+                theme::set_glass_config(theme::GlassConfig::from_prefs(&self.prefs));
+                self.set_theme(self.nav.palette.dark, window, cx);
+                window.refresh();
+                return;
+            }
             "navPosition" => self.nav.nav_top = value.as_str() != Some("side"),
             "navExpanded" => self
                 .nav

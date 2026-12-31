@@ -79,7 +79,11 @@ impl Desktop {
                 .left(px(-2.))
                 .right(px(-2.))
                 .bottom(px(-2.))
-                .rounded(px(7.))
+                .rounded(if theme::liquid_glass_for(self.nav.palette.dark) {
+                    px(9.)
+                } else {
+                    px(7.)
+                })
                 .border_1()
                 .border_color(self.nav.palette.accent.opacity(tint))
                 .child(
@@ -323,6 +327,7 @@ impl Desktop {
                         .children(controls),
                 )
             });
+        let card_shadow = theme::glass_card_shadow(p.dark);
         div()
             .id(SharedString::from(format!("setting-{id}")))
             .flex()
@@ -331,8 +336,13 @@ impl Desktop {
             .py(px(12.))
             .border_1()
             .border_color(border)
-            .rounded(px(6.))
+            .rounded(if theme::liquid_glass_for(p.dark) {
+                px(8.)
+            } else {
+                px(6.)
+            })
             .bg(fill)
+            .when(!card_shadow.is_empty(), |d| d.shadow(card_shadow))
             .children(self.located_ring(tint))
             .child(header)
             .children(below)
